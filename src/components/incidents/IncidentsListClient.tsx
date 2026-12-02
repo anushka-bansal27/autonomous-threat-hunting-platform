@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { DEMO_INCIDENTS } from '@/lib/demo-data';
 import { RiskMeter } from "@/components/ui/RiskMeter";
 import { SeverityIndicator } from "@/components/ui/SeverityIndicator";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -12,7 +13,7 @@ interface IncidentsListClientProps {
 }
 
 export function IncidentsListClient({ initialIncidents }: IncidentsListClientProps) {
-  const [incidents] = useState<Incident[]>(initialIncidents);
+  const [incidents] = useState<Incident[]>(initialIncidents.length > 0 ? initialIncidents : DEMO_INCIDENTS);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
 

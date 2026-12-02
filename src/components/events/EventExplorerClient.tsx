@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { DEMO_EVENTS } from '@/lib/demo-data';
 import { CyberButton } from '@/components/ui/CyberButton';
 import { SeverityIndicator } from '@/components/ui/SeverityIndicator';
 import { SecurityEvent } from '@/types';
@@ -13,7 +14,7 @@ interface EventExplorerClientProps {
 }
 
 export function EventExplorerClient({ initialEvents }: EventExplorerClientProps) {
-  const [events, setEvents] = useState<SecurityEvent[]>(initialEvents);
+  const [events, setEvents] = useState<SecurityEvent[]>(initialEvents.length > 0 ? initialEvents : DEMO_EVENTS);
   const [search, setSearch] = useState('');
   const [selectedSeverity, setSelectedSeverity] = useState<string>('ALL');
   const [selectedEventType, setSelectedEventType] = useState<string>('ALL');
