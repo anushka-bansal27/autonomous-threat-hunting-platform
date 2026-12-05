@@ -1,9 +1,16 @@
 import type { Metadata } from "next";
-import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
+import { Space_Grotesk, Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
+import { NavigationRail } from "@/components/ui/NavigationRail";
+import { TopCommandBar } from "@/components/ui/TopCommandBar";
 
 const spaceGrotesk = Space_Grotesk({
   variable: "--font-space-grotesk",
+  subsets: ["latin"],
+});
+
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
 });
 
@@ -12,11 +19,9 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
 });
 
-import { NavigationRail } from "@/components/ui/NavigationRail";
-
 export const metadata: Metadata = {
-  title: "Autonomous Threat Hunting",
-  description: "Advanced security operations interface",
+  title: "DETECTIVE — Autonomous Cyber Threat Hunting Platform",
+  description: "Detect, Hunt, Correlate, Assess Risk, and Explain Security Incidents",
 };
 
 export default function RootLayout({
@@ -27,14 +32,16 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark">
       <body
-        className={`${spaceGrotesk.variable} ${jetbrainsMono.variable} antialiased`}
+        className={`${spaceGrotesk.variable} ${inter.variable} ${jetbrainsMono.variable} antialiased`}
       >
-        <div className="flex h-screen bg-cyber-bg overflow-hidden">
+        <div className="flex h-screen bg-[#07090D] overflow-hidden">
           <NavigationRail />
-          {/* Main Layout Container */}
-          <main className="flex-1 overflow-y-auto">
-            {children}
-          </main>
+          <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+            <TopCommandBar />
+            <main className="flex-1 overflow-y-auto">
+              {children}
+            </main>
+          </div>
         </div>
       </body>
     </html>

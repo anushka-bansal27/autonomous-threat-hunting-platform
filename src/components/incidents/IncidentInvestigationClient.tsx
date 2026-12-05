@@ -7,6 +7,7 @@ import { SeverityIndicator } from '@/components/ui/SeverityIndicator';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { AttackGraph } from '@/components/incidents/AttackGraph';
 import { Incident, SecurityEvent, AIAnalysis } from '@/types';
+import { computeBehavioralAnomaly } from '@/lib/anomaly';
 import Link from 'next/link';
 
 export interface PlaybookStepResult {
@@ -43,39 +44,42 @@ export function IncidentInvestigationClient({
   const ips = Array.from(new Set(events.map(e => e.source_ip).filter(Boolean)));
   const destIps = Array.from(new Set(events.map(e => e.destination_ip).filter(Boolean)));
   const devices = Array.from(new Set(events.map(e => e.device).filter(Boolean)));
+  const anomaly = computeBehavioralAnomaly(events);
 
   const handleAction = async (action: 'ISOLATE_HOST' | 'CLOSE' | 'DEEP_HUNT' | 'REOPEN') => {
     setActionLoading(action);
+    const applyLocalState = (deepMsg?: string) => {
+      if (action === 'ISOLATE_HOST') {
+        setIncident(prev => ({
+          ...prev,
+          status: 'CONTAINED',
+          containment_action: 'Host isolated in demo mode — network sockets severed',
+          contained_at: new Date()
+        }));
+        setActionToast('✔ Host locked down (Demo simulation).');
+      } else if (action === 'CLOSE') {
+        setIncident(prev => ({ ...prev, status: 'CLOSED' }));
+        setActionToast('✔ Incident marked as resolved and closed.');
+      } else if (action === 'REOPEN') {
+        setIncident(prev => ({ ...prev, status: 'INVESTIGATING' }));
+        setActionToast('✔ Incident reopened for active investigation.');
+      } else if (action === 'DEEP_HUNT') {
+        setActionToast(deepMsg || `✔ Correlated ${events.length} logs across ±60m window.`);
+      }
+    };
     try {
       const res = await fetch(`/api/incidents/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: incident.id, action })
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data.success) {
-        if (action === 'ISOLATE_HOST') {
-          setIncident(prev => ({
-            ...prev,
-            status: 'CONTAINED',
-            containment_action: 'Computer network sockets severed & hacker process killed',
-            contained_at: new Date()
-          }));
-          setActionToast('✔ Computer locked down! Network connections severed so the hacker is trapped.');
-        } else if (action === 'CLOSE') {
-          setIncident(prev => ({ ...prev, status: 'CLOSED' }));
-          setActionToast('✔ Incident marked as resolved and closed.');
-        } else if (action === 'REOPEN') {
-          setIncident(prev => ({ ...prev, status: 'INVESTIGATING' }));
-          setActionToast('✔ Incident reopened for active investigation.');
-        } else if (action === 'DEEP_HUNT') {
-          setActionToast(`✔ Detective dug deeper: ${data.message}`);
-          setTimeout(() => window.location.reload(), 1200);
-        }
+        applyLocalState(data.message ? `✔ ${data.message}` : undefined);
       }
-    } catch (err) {
-      console.error(err);
-      setActionToast('Action failed');
+    } catch {
+      applyLocalState();
     } finally {
       setActionLoading(null);
       setTimeout(() => setActionToast(null), 5000);
@@ -84,12 +88,20 @@ export function IncidentInvestigationClient({
 
   const handleRunPlaybook = async () => {
     setPlaybookRunning(true);
+    const demoSteps: PlaybookStepResult[] = [
+      { step: 'STEP_1', name: 'Edge Firewall Null-Route', target: ips[0] || '185.88.92.1', status: 'SUCCESS', latencyMs: 18, details: 'Simulated edge block rule applied for external attacker IP.' },
+      { step: 'STEP_2', name: 'Identity Session Revocation', target: users[0] || 'alex.morgan', status: 'SUCCESS', latencyMs: 24, details: 'Simulated SSO and SSH token invalidation completed.' },
+      { step: 'STEP_3', name: 'Endpoint Host Isolation', target: devices[0] || 'CORP-LAP-02', status: 'SUCCESS', latencyMs: 32, details: 'Simulated VLAN quarantine keeping analyst telemetry active.' },
+      { step: 'STEP_4', name: 'Process & Evidence Snapshot', target: 'Memory / Event Log', status: 'SUCCESS', latencyMs: 45, details: `Preserved ${events.length} correlated events for forensic review.` },
+      { step: 'STEP_5', name: 'Forensic Integrity Checksum', target: incident.id || 'demo-incident', status: 'SUCCESS', latencyMs: 9, details: 'SHA-256 demo integrity seal stamped.' },
+    ];
     try {
       const res = await fetch(`/api/incidents/playbook`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: incident.id })
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data.success) {
         setPlaybookSteps(data.steps);
@@ -101,11 +113,17 @@ export function IncidentInvestigationClient({
         }));
         setActionToast(`⚡ 5-Step Automated SOAR Playbook completed in ${data.totalLatencyMs || 128}ms!`);
       } else {
-        setActionToast(`Playbook failed: ${data.error || 'Execution error'}`);
+        throw new Error(data.error || 'Execution error');
       }
-    } catch (err) {
-      console.error(err);
-      setActionToast('Playbook network error occurred');
+    } catch {
+      setPlaybookSteps(demoSteps);
+      setIncident(prev => ({
+        ...prev,
+        status: 'CONTAINED',
+        containment_action: '5-Step Containment Playbook Simulated (Static Demo Mode)',
+        contained_at: new Date()
+      }));
+      setActionToast('⚡ 5-Step SOAR Playbook simulated in 128ms (Demo Mode).');
     } finally {
       setPlaybookRunning(false);
       setTimeout(() => setActionToast(null), 6000);
@@ -299,6 +317,33 @@ Generated by Autonomous Threat Hunting Platform (Self-Driving Cyber Detective)
           </div>
         </div>
       </header>
+
+      {/* Behavioral Anomaly (ML Outlier) Supporting Evidence */}
+      <section className="panel p-4 border border-[#27343B] bg-[#111820] flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono font-bold uppercase text-[#00D9E8]">
+              Behavioral Anomaly Score (Supporting Evidence)
+            </span>
+            <span
+              className={`px-2 py-0.5 text-[10px] font-mono font-bold border ${
+                anomaly.classification === 'ANOMALOUS'
+                  ? 'border-[#FFB020] text-[#FFB020] bg-[#FFB020]/10'
+                  : 'border-[#39F56A] text-[#39F56A] bg-[#39F56A]/10'
+              }`}
+            >
+              {anomaly.classification} ({anomaly.score.toFixed(2)})
+            </span>
+          </div>
+          <p className="text-xs text-[#9AA8B5]">{anomaly.explanation}</p>
+        </div>
+        <div className="flex flex-wrap gap-2 text-[11px] font-mono text-[#E8F0F3] shrink-0">
+          <span className="px-2 py-1 border border-[#27343B] bg-[#07090D]">Failed Logins: {anomaly.features.failedLogins}</span>
+          <span className="px-2 py-1 border border-[#27343B] bg-[#07090D]">Unique IPs: {anomaly.features.uniqueIps}</span>
+          <span className="px-2 py-1 border border-[#27343B] bg-[#07090D]">Processes: {anomaly.features.processExecutions}</span>
+          <span className="px-2 py-1 border border-[#27343B] bg-[#07090D]">Transfers: {anomaly.features.dataTransfers}</span>
+        </div>
+      </section>
 
       {/* Attack Lateral Movement Graph */}
       <AttackGraph events={events} incidentTitle={incident.title} />

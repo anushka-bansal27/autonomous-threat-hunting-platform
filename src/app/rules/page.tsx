@@ -3,6 +3,7 @@ import { SeverityIndicator } from "@/components/ui/SeverityIndicator";
 import { adminDb } from "@/lib/firebase/admin";
 import { InvestigationRun } from "@/types";
 import { rules, DetectionRule } from "@/lib/detection";
+import { DEMO_RUNS } from "@/lib/demo-data";
 import { QueryDocumentSnapshot } from "firebase-admin/firestore";
 import Link from "next/link";
 
@@ -23,6 +24,9 @@ export default async function RulesAndRuns() {
   } catch (err) {
     console.warn("Static build-time fallback active for runs:", err);
   }
+  if (runs.length === 0) {
+    runs = DEMO_RUNS;
+  }
 
   const getFriendlyRuleTitle = (name: string) => {
     switch (name) {
@@ -36,7 +40,7 @@ export default async function RulesAndRuns() {
   };
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-12">
+    <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-10">
       <header className="flex flex-col md:flex-row justify-between items-start md:items-end border-b border-[#161B22] pb-4 gap-4">
         <div>
           <h1 className="text-3xl font-extrabold uppercase tracking-tight flex items-center gap-3 text-gray-100">

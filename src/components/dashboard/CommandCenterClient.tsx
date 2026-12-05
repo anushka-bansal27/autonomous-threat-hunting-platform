@@ -1,524 +1,638 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { RiskMeter } from '@/components/ui/RiskMeter';
-import { SeverityIndicator } from '@/components/ui/SeverityIndicator';
-import { StatusBadge } from '@/components/ui/StatusBadge';
-import { CyberButton } from '@/components/ui/CyberButton';
-import { GlobalThreatRadar } from '@/components/dashboard/GlobalThreatRadar';
-import { MitreMatrix } from '@/components/dashboard/MitreMatrix';
-import { MentorPitchModal } from '@/components/dashboard/MentorPitchModal';
+import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
-import { Incident, InvestigationRun } from '@/types';
+import { Incident, InvestigationRun, SecurityEvent, Severity } from '@/types';
 import { collection, onSnapshot, query, orderBy, limit } from 'firebase/firestore';
 import { db } from '@/lib/firebase/config';
-import { DEMO_INCIDENTS } from '@/lib/demo-data';
+import { DEMO_EVENTS, DEMO_INCIDENTS, DEMO_RUNS } from '@/lib/demo-data';
+import { SeverityIndicator } from '@/components/ui/SeverityIndicator';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { MentorPitchModal } from '@/components/dashboard/MentorPitchModal';
 
 interface CommandCenterClientProps {
   initialIncidents: Incident[];
   initialRuns: InvestigationRun[];
+  initialEvents?: SecurityEvent[];
   eventsCount: number;
 }
+
+const WORKFLOW_STAGES = [
+  { key: 'DETECT', label: 'DETECT', desc: '15 rules scan incoming logs for known attack patterns.' },
+  { key: 'HUNT', label: 'HUNT', desc: 'Pulls related events around matching users, IPs, and devices.' },
+  { key: 'CORRELATE', label: 'CORRELATE', desc: 'Connects scattered clues into a single incident timeline.' },
+  { key: 'ASSESS', label: 'ASSESS', desc: 'Computes an explainable 0–100 risk score with clear factors.' },
+  { key: 'EXPLAIN', label: 'EXPLAIN', desc: 'Produces a plain-English report and analyst checklist.' },
+];
 
 export function CommandCenterClient({
   initialIncidents,
   initialRuns,
+  initialEvents = [],
   eventsCount: initialEventsCount,
 }: CommandCenterClientProps) {
-  const [incidents, setIncidents] = useState<Incident[]>(initialIncidents.length > 0 ? initialIncidents : DEMO_INCIDENTS);
-  const [runs, setRuns] = useState<InvestigationRun[]>(initialRuns);
-  const [eventsCount, setEventsCount] = useState<number>(initialEventsCount);
-  const [simulating, setSimulating] = useState(false);
-  const [fetchingLiveThreats, setFetchingLiveThreats] = useState(false);
-  const [resetting, setResetting] = useState(false);
-  const [selectedScenario, setSelectedScenario] = useState('ALL');
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [incidentFilter, setIncidentFilter] = useState<'ALL' | 'ACTIVE' | 'CONTAINED' | 'CLOSED'>('ALL');
-  const [isLiveConnected, setIsLiveConnected] = useState(true);
-  const [isPitchOpen, setIsPitchOpen] = useState(false);
+  const [incidents, setIncidents] = useState<Incident[]>(
+    initialIncidents.length > 0 ? initialIncidents : DEMO_INCIDENTS
+  );
+  const [runs, setRuns] = useState<InvestigationRun[]>(
+    initialRuns.length > 0 ? initialRuns : DEMO_RUNS
+  );
+  const [events, setEvents] = useState<SecurityEvent[]>(
+    initialEvents.length > 0 ? initialEvents : DEMO_EVENTS
+  );
+  const [eventsCount, setEventsCount] = useState<number>(
+    initialEventsCount > 0 ? initialEventsCount : DEMO_EVENTS.length
+  );
 
-  // Real-Time Firebase Listener: Subscribes directly to Firestore changes!
+  const [timeRange, setTimeRange] = useState<'24H' | '7D' | 'ALL'>('24H');
+  const [severityFilter, setSeverityFilter] = useState<Severity | 'ALL'>('ALL');
+  const [activeStage, setActiveStage] = useState<string>('DETECT');
+  const [selectedSourceIp, setSelectedSourceIp] = useState<string | null>(null);
+  const [isPitchOpen, setIsPitchOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Subscribe to Firestore when configured; silently keep demo dataset on static hosting
   useEffect(() => {
     try {
-      const qIncidents = query(
-        collection(db, 'incidents'),
-        orderBy('created_at', 'desc'),
-        limit(25)
-      );
-
-      const unsubIncidents = onSnapshot(
-        qIncidents,
-        (snapshot) => {
-          setIsLiveConnected(true);
-          const liveIncidents = snapshot.docs.map((doc) => {
-            const data = doc.data();
-            return {
-              ...data,
-              id: doc.id,
-              created_at: data.created_at?.toDate ? data.created_at.toDate() : new Date(),
-              updated_at: data.updated_at?.toDate ? data.updated_at.toDate() : new Date(),
-            } as Incident;
-          });
-          if (liveIncidents.length > 0) {
-            setIncidents(liveIncidents);
+      const qInc = query(collection(db, 'incidents'), orderBy('created_at', 'desc'), limit(25));
+      const unsubInc = onSnapshot(
+        qInc,
+        (snap) => {
+          if (!snap.empty) {
+            const list = snap.docs.map((d) => ({
+              ...d.data(),
+              id: d.id,
+              created_at: d.data().created_at?.toDate ? d.data().created_at.toDate() : new Date(),
+              updated_at: d.data().updated_at?.toDate ? d.data().updated_at.toDate() : new Date(),
+            })) as Incident[];
+            setIncidents(list);
           }
         },
-        (err) => {
-          console.warn('Real-time listener notice:', err.message);
-          setIsLiveConnected(false);
-        }
+        () => {}
       );
 
-      const qRuns = query(
-        collection(db, 'investigation_runs'),
-        orderBy('start_time', 'desc'),
-        limit(20)
-      );
-
+      const qRuns = query(collection(db, 'investigation_runs'), orderBy('start_time', 'desc'), limit(25));
       const unsubRuns = onSnapshot(
         qRuns,
-        (snapshot) => {
-          const liveRuns = snapshot.docs.map((doc) => {
-            const data = doc.data();
-            return {
-              ...data,
-              id: doc.id,
-              start_time: data.start_time?.toDate ? data.start_time.toDate() : new Date(),
-              end_time: data.end_time?.toDate ? data.end_time.toDate() : undefined,
-            } as InvestigationRun;
-          });
-          if (liveRuns.length > 0) {
-            setRuns(liveRuns);
+        (snap) => {
+          if (!snap.empty) {
+            const list = snap.docs.map((d) => ({
+              ...d.data(),
+              id: d.id,
+              start_time: d.data().start_time?.toDate ? d.data().start_time.toDate() : new Date(),
+              end_time: d.data().end_time?.toDate ? d.data().end_time.toDate() : undefined,
+            })) as InvestigationRun[];
+            setRuns(list);
+          }
+        },
+        () => {}
+      );
+
+      const qEvt = query(collection(db, 'security_events'), orderBy('timestamp', 'desc'), limit(60));
+      const unsubEvt = onSnapshot(
+        qEvt,
+        (snap) => {
+          if (!snap.empty) {
+            const list = snap.docs.map((d) => ({
+              ...d.data(),
+              id: d.id,
+              timestamp: d.data().timestamp?.toDate ? d.data().timestamp.toDate() : new Date(),
+            })) as SecurityEvent[];
+            setEvents(list);
+            setEventsCount(list.length);
           }
         },
         () => {}
       );
 
       return () => {
-        unsubIncidents();
+        unsubInc();
         unsubRuns();
+        unsubEvt();
       };
-    } catch (e) {
-      console.warn('Firebase real-time subscription error:', e);
+    } catch {
+      // Static / unconfigured mode uses DEMO_* state cleanly
     }
   }, []);
 
-  const activeThreats = incidents.filter(i => i.status !== 'CLOSED').length;
-  const criticalThreats = incidents.filter(i => i.severity === 'CRITICAL' && i.status !== 'CLOSED').length;
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3500);
+  };
 
-  const filteredIncidents = incidents.filter(inc => {
-    if (incidentFilter === 'ACTIVE') return inc.status === 'INVESTIGATING' || inc.status === 'OPEN';
-    if (incidentFilter === 'CONTAINED') return inc.status === 'CONTAINED';
-    if (incidentFilter === 'CLOSED') return inc.status === 'CLOSED';
-    return true;
-  });
-
-  // 1. Fetch Real Active Threats from CISA & Abuse.ch
-  const handleFetchLiveThreats = async () => {
-    setFetchingLiveThreats(true);
-    setToastMessage('🌐 Connecting to official CISA & Abuse.ch feeds for real-world threat telemetry...');
+  const handleRefresh = async () => {
+    setRefreshing(true);
     try {
-      const res = await fetch('/api/live-threats', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: 'ALL' })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setToastMessage(`✔ Real Threats Ingested: Pulled ${data.eventsIngested} live records from CISA & Botnet C2 blocklist.`);
-        setEventsCount(prev => prev + data.eventsIngested);
+      const res = await fetch('/api/seed', { method: 'POST' });
+      if (res.ok) {
+        showToast('Demo scenarios refreshed in database.');
       } else {
-        setToastMessage(`Threat feed error: ${data.error}`);
+        showToast('Refreshed local demo state (static hosting mode).');
       }
     } catch {
-      setToastMessage('✔ Demo Threat Feeds Synced: Loaded 6 CISA KEV & Abuse.ch reference indicators.');
+      showToast('Refreshed local demo state.');
     } finally {
-      setFetchingLiveThreats(false);
-      setTimeout(() => setToastMessage(null), 6000);
+      setRefreshing(false);
     }
   };
 
-  // 2. Simulate Attack Chain
-  const handleSimulate = async () => {
-    setSimulating(true);
-    setToastMessage('⚡ Ingesting attack logs & running the 5-step detective in the background...');
-    try {
-      const res = await fetch('/api/seed', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scenario: selectedScenario })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setToastMessage(`✔ Done in milliseconds! ${data.message}`);
-        setEventsCount(prev => prev + data.eventsIngested);
-      } else {
-        setToastMessage(`Error: ${data.error}`);
-      }
-    } catch (err) {
-      console.error(err);
-      setToastMessage('Simulation failed');
-    } finally {
-      setSimulating(false);
-      setTimeout(() => setToastMessage(null), 6000);
-    }
-  };
+  // Filtered events by timeRange
+  const scopedEvents = useMemo(() => {
+    if (timeRange === 'ALL') return events;
+    const cutoff =
+      timeRange === '24H' ? Date.now() - 24 * 60 * 60 * 1000 : Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const filtered = events.filter((e) => new Date(e.timestamp).getTime() >= cutoff);
+    return filtered.length > 0 ? filtered : events;
+  }, [events, timeRange]);
 
-  // 3. Clear Database
-  const handleReset = async () => {
-    if (!confirm('Clear all logs and break-in reports to start fresh?')) return;
-    setResetting(true);
-    try {
-      const res = await fetch('/api/seed', { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
-        setToastMessage('✔ Clean slate: Database wiped clean.');
-        setIncidents([]);
-        setRuns([]);
-        setEventsCount(0);
+  const activeIncidentsCount = incidents.filter((i) => i.status !== 'CLOSED').length;
+  const highCriticalCount = incidents.filter(
+    (i) => i.severity === 'CRITICAL' || i.severity === 'HIGH'
+  ).length;
+  const detectionCount = scopedEvents.filter((e) => e.severity !== 'INFO' && e.severity !== 'LOW').length;
+  const completedRuns = runs.filter((r) => r.status === 'COMPLETED').length;
+
+  const meanDurationLabel = useMemo(() => {
+    const secs = runs
+      .map((r) => parseFloat(String(r.duration || '').replace(/[^\d.]/g, '')))
+      .filter((n) => !Number.isNaN(n) && n > 0);
+    if (secs.length === 0) return '—';
+    const avg = secs.reduce((a, b) => a + b, 0) / secs.length;
+    return `${avg.toFixed(1)}s`;
+  }, [runs]);
+
+  // Severity distribution
+  const severityCounts = useMemo(() => {
+    const counts: Record<Severity, number> = {
+      CRITICAL: 0,
+      HIGH: 0,
+      MEDIUM: 0,
+      LOW: 0,
+      INFO: 0,
+    };
+    scopedEvents.forEach((e) => {
+      counts[e.severity] = (counts[e.severity] || 0) + 1;
+    });
+    return counts;
+  }, [scopedEvents]);
+
+  // Top Threat Sources (IPs)
+  const topSources = useMemo(() => {
+    const map: Record<string, { ip: string; count: number; maxSeverity: Severity; country: string }> = {};
+    const rank: Record<Severity, number> = { CRITICAL: 5, HIGH: 4, MEDIUM: 3, LOW: 2, INFO: 1 };
+    scopedEvents.forEach((e) => {
+      const ip = e.source_ip;
+      if (!ip) return;
+      if (!map[ip]) {
+        map[ip] = {
+          ip,
+          count: 0,
+          maxSeverity: e.severity,
+          country: (e.metadata?.country as string) || 'Internal / Unmapped',
+        };
       }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setResetting(false);
-      setTimeout(() => setToastMessage(null), 4000);
-    }
-  };
+      map[ip].count += 1;
+      if (rank[e.severity] > rank[map[ip].maxSeverity]) {
+        map[ip].maxSeverity = e.severity;
+      }
+    });
+    return Object.values(map).sort((a, b) => b.count - a.count).slice(0, 5);
+  }, [scopedEvents]);
+
+  const maxSourceCount = Math.max(1, ...topSources.map((s) => s.count));
+
+  // Filtered incidents
+  const visibleIncidents = useMemo(() => {
+    if (severityFilter === 'ALL') return incidents;
+    return incidents.filter((i) => i.severity === severityFilter);
+  }, [incidents, severityFilter]);
+
+  // Timeline buckets (6 slots)
+  const timelineBuckets = useMemo(() => {
+    const labels = ['-50m', '-40m', '-30m', '-20m', '-10m', 'Now'];
+    const counts = [0, 0, 0, 0, 0, 0];
+    const nowMs = Date.now();
+    scopedEvents.forEach((e) => {
+      const ageMin = Math.max(0, (nowMs - new Date(e.timestamp).getTime()) / 60000);
+      const idx = Math.min(5, Math.max(0, 5 - Math.floor(ageMin / 10)));
+      counts[idx] += 1;
+    });
+    return labels.map((label, idx) => ({ label, count: counts[idx] }));
+  }, [scopedEvents]);
+
+  const maxBucket = Math.max(1, ...timelineBuckets.map((b) => b.count));
 
   return (
-    <div className="space-y-8">
-      {/* Top Banner */}
-      <header className="panel p-6 border-[#161B22] neubrutalist-border neubrutalist-shadow space-y-5">
-        <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-3xl font-extrabold uppercase tracking-tight text-gray-100 flex items-center gap-2">
-                <span>Command Center</span>
-              </h1>
-              <span className="text-xs font-mono px-2.5 py-1 border border-[#39FF14] text-[#39FF14] bg-[#39FF14]/10 font-bold flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#39FF14] animate-ping" />
-                {isLiveConnected ? 'REAL-TIME FIREBASE SYNC ACTIVE' : 'SYSTEM ONLINE'}
-              </span>
-            </div>
-            <p className="text-xs font-mono text-gray-400 mt-1 max-w-2xl">
-              <strong className="text-[#00F0FF]">Self-Driving Cyber Detective:</strong> Catches hackers the instant they trip an alarm, gathers every clue in milliseconds, and explains the break-in in plain English.
-            </p>
+    <div className="space-y-5">
+      {toast && (
+        <div className="border border-[#00D9E8] bg-[#0D1117] px-4 py-2.5 text-xs font-mono text-[#00D9E8] flex items-center justify-between">
+          <span>{toast}</span>
+          <button type="button" onClick={() => setToast(null)} className="text-[#9AA8B5] hover:text-white">
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* 5.1 Header */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#27343B] pb-4">
+        <div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[#E8F0F3]">
+              COMMAND CENTER
+            </h1>
+            <span className="hidden sm:inline-block px-2 py-0.5 border border-[#39F56A]/50 bg-[#39F56A]/10 text-[10px] font-mono text-[#39F56A]">
+              LIVE OVERVIEW
+            </span>
           </div>
-
-          {/* Action Buttons Toolbar */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Real Threat Ingestion Button */}
-            <button
-              onClick={handleFetchLiveThreats}
-              disabled={fetchingLiveThreats}
-              className="px-3.5 py-2 bg-[#00F0FF]/10 border border-[#00F0FF] text-[#00F0FF] hover:bg-[#00F0FF] hover:text-[#07090D] font-mono text-xs uppercase tracking-wider font-bold transition-all shadow-[2px_2px_0px_#00F0FF] cursor-pointer flex items-center gap-1.5"
-              title="Pulls live cyber threat telemetry from CISA Known Exploited Vulnerabilities and Abuse.ch Botnet C2 blocklists"
-            >
-              {fetchingLiveThreats ? (
-                <>
-                  <span className="animate-spin">◴</span>
-                  <span>FETCHING CISA FEEDS...</span>
-                </>
-              ) : (
-                <>
-                  <span>🌐 PULL REAL INTERNET THREATS</span>
-                </>
-              )}
-            </button>
-
-            {/* Attack Chain Simulation Dropdown */}
-            <select
-              value={selectedScenario}
-              onChange={(e) => setSelectedScenario(e.target.value)}
-              className="bg-[#07090D] border border-[#161B22] text-gray-200 text-xs font-mono px-2.5 py-2 outline-none focus:border-[#00F0FF]"
-            >
-              <option value="ALL">Full Attack Suite</option>
-              <option value="ACCOUNT_TAKEOVER">Account Takeover & Data Theft</option>
-              <option value="PORT_SCAN">Network Door Rattling (Port Scan)</option>
-              <option value="POWERSHELL_LOTL">Sneaky PowerShell Script</option>
-            </select>
-
-            <CyberButton
-              variant="secondary"
-              onClick={handleSimulate}
-              disabled={simulating}
-              className="text-xs flex items-center gap-1.5"
-            >
-              {simulating ? 'RUNNING DETECTIVE...' : '⚡ TEST DETECTIVE'}
-            </CyberButton>
-
-            <button
-              onClick={handleReset}
-              disabled={resetting}
-              className="text-xs font-mono text-gray-500 hover:text-[#EF4444] border border-[#161B22] hover:border-[#EF4444] px-2.5 py-2 transition-colors cursor-pointer"
-              title="Wipe database to start clean"
-            >
-              {resetting ? 'Cleaning...' : 'CLEAN SLATE'}
-            </button>
-          </div>
+          <p className="text-xs md:text-sm text-[#9AA8B5] mt-1">
+            Real-time threat detection, autonomous investigation, and incident analysis.
+          </p>
         </div>
 
-        {/* Live Notification Bar */}
-        {toastMessage && (
-          <div className="font-mono text-xs text-[#39FF14] bg-[#39FF14]/10 border border-[#39FF14] p-3 animate-pulse flex justify-between items-center">
-            <span className="font-bold">{toastMessage}</span>
-            <button onClick={() => setToastMessage(null)} className="text-gray-400 hover:text-white font-bold ml-4">
-              [CLOSE]
-            </button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            aria-label="Select time range"
+            value={timeRange}
+            onChange={(e) => setTimeRange(e.target.value as '24H' | '7D' | 'ALL')}
+            className="bg-[#0D1117] border border-[#27343B] px-3 py-2 text-xs font-mono text-[#E8F0F3] focus:border-[#00D9E8] focus:outline-none"
+          >
+            <option value="24H">Last 24 Hours</option>
+            <option value="7D">Last 7 Days</option>
+            <option value="ALL">All Available Logs</option>
+          </select>
 
-        {/* The 5 Steps Explained in Plain English */}
-        <div className="pt-3 border-t border-[#161B22]">
-          <div className="text-[10px] font-mono uppercase tracking-widest text-gray-400 mb-2 flex items-center gap-2">
-            <span>HOW THE DETECTIVE WORKS AUTONOMOUSLY:</span>
-            <span className="text-[#39FF14] font-bold">5 STEPS IN &lt;30 MILLISECONDS</span>
-          </div>
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={refreshing}
+            className="px-3 py-2 border border-[#27343B] bg-[#111820] hover:border-[#00D9E8] text-xs font-mono text-[#E8F0F3] transition-colors cursor-pointer"
+          >
+            {refreshing ? 'REFRESHING...' : '↻ REFRESH'}
+          </button>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2 font-mono text-xs">
-            <div className="panel p-2.5 border-[#00F0FF]/40 bg-[#00F0FF]/5">
-              <div className="text-[#00F0FF] text-[10px] font-bold">STEP 1</div>
-              <div className="font-bold text-gray-100 text-xs">The Tripwire</div>
-              <div className="text-[10px] text-gray-400 mt-0.5">Spots wrong passwords or strange ports</div>
-            </div>
+          <button
+            type="button"
+            onClick={() => setIsPitchOpen(true)}
+            className="px-3 py-2 border border-[#27343B] bg-[#111820] hover:border-[#39F56A] text-xs font-mono text-[#39F56A] transition-colors cursor-pointer"
+          >
+            ▤ DEMO BRIEFING
+          </button>
 
-            <div className="panel p-2.5 border-[#39FF14]/40 bg-[#39FF14]/5">
-              <div className="text-[#39FF14] text-[10px] font-bold">STEP 2</div>
-              <div className="font-bold text-gray-100 text-xs">The Detective</div>
-              <div className="text-[10px] text-gray-400 mt-0.5">Gathers everything touched ±15 mins</div>
-            </div>
-
-            <div className="panel p-2.5 border-amber-500/40 bg-amber-500/5">
-              <div className="text-amber-400 text-[10px] font-bold">STEP 3</div>
-              <div className="font-bold text-gray-100 text-xs">The Story Builder</div>
-              <div className="text-[10px] text-gray-400 mt-0.5">Connects all clues into one timeline</div>
-            </div>
-
-            <div className="panel p-2.5 border-orange-500/40 bg-orange-500/5">
-              <div className="text-orange-400 text-[10px] font-bold">STEP 4</div>
-              <div className="font-bold text-gray-100 text-xs">The Danger Meter</div>
-              <div className="text-[10px] text-gray-400 mt-0.5">Calculates danger score from 0 to 100</div>
-            </div>
-
-            <div className="panel p-2.5 border-purple-500/40 bg-purple-500/5">
-              <div className="text-purple-400 text-[10px] font-bold">STEP 5</div>
-              <div className="font-bold text-gray-100 text-xs">Plain-English Report</div>
-              <div className="text-[10px] text-gray-400 mt-0.5">Explains how they broke in & what to fix</div>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* Top High-Level Metrics */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="panel p-4 neubrutalist-border">
-          <div className="text-xs font-mono text-gray-400 uppercase tracking-widest flex justify-between items-center">
-            <span>Threats Found</span>
-            <span className="text-[#EF4444] text-[10px] font-bold">{criticalThreats} CRITICAL</span>
-          </div>
-          <div className="text-3xl font-bold font-mono text-[#EF4444] mt-2">{activeThreats}</div>
-          <div className="text-[10px] font-mono text-gray-500 mt-1">Break-ins caught by the tripwire</div>
-        </div>
-
-        <div className="panel p-4 neubrutalist-border">
-          <div className="text-xs font-mono text-gray-400 uppercase tracking-widest">Logs Checked</div>
-          <div className="text-3xl font-bold font-mono text-[#00F0FF] mt-2">{eventsCount}</div>
-          <div className="text-[10px] font-mono text-gray-500 mt-1">Real logins, commands, & sockets</div>
-        </div>
-
-        <div className="panel p-4 neubrutalist-border">
-          <div className="text-xs font-mono text-gray-400 uppercase tracking-widest">Automatic Jobs</div>
-          <div className="text-3xl font-bold font-mono text-[#39FF14] mt-2">{runs.length}</div>
-          <div className="text-[10px] font-mono text-gray-500 mt-1">Full investigations run in seconds</div>
-        </div>
-
-        <div className="panel p-4 neubrutalist-border">
-          <div className="text-xs font-mono text-gray-400 uppercase tracking-widest">Response Speed</div>
-          <div className="text-3xl font-bold font-mono text-gray-100 mt-2">~18ms</div>
-          <div className="text-[10px] font-mono text-gray-500 mt-1">Zero human waiting time</div>
+          <Link
+            href="/hunt"
+            className="px-4 py-2 bg-[#39F56A] text-[#07090D] font-mono text-xs font-bold tracking-wide hover:bg-[#00D9E8] transition-colors shadow-[2px_2px_0px_rgba(0,217,232,0.4)]"
+          >
+            ▶ RUN HUNT
+          </Link>
         </div>
       </div>
 
-      {/* Global Threat Origin Radar & Live CISA Threat Intelligence */}
-      <GlobalThreatRadar />
+      {/* 5.2 Operations Metrics (6 real values, zero fabricated trends) */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+        <Link href="/incidents" className="panel p-3.5 border-l-2 border-l-[#FF414B] hover:border-[#00D9E8] transition-colors">
+          <div className="text-[10px] font-mono text-[#FF414B] uppercase">Active Incidents</div>
+          <div className="text-2xl font-mono font-bold text-[#E8F0F3] mt-1">{activeIncidentsCount}</div>
+          <div className="text-[11px] text-[#9AA8B5] mt-0.5">Open or investigating</div>
+        </Link>
 
-      {/* MITRE ATT&CK Enterprise Matrix Navigator */}
-      <MitreMatrix />
+        <Link href="/events" className="panel p-3.5 border-l-2 border-l-[#00D9E8] hover:border-[#00D9E8] transition-colors">
+          <div className="text-[10px] font-mono text-[#00D9E8] uppercase">Total Events</div>
+          <div className="text-2xl font-mono font-bold text-[#E8F0F3] mt-1">{eventsCount}</div>
+          <div className="text-[11px] text-[#9AA8B5] mt-0.5">Normalized telemetry logs</div>
+        </Link>
 
-      {/* Main Grid: Caught Break-Ins vs Detective Activity */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        
-        {/* Left 2 Cols: Threats & Incidents */}
-        <div className="lg:col-span-2 space-y-4">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <Link href="/rules" className="panel p-3.5 border-l-2 border-l-[#39F56A] hover:border-[#00D9E8] transition-colors">
+          <div className="text-[10px] font-mono text-[#39F56A] uppercase">Detections</div>
+          <div className="text-2xl font-mono font-bold text-[#E8F0F3] mt-1">{detectionCount}</div>
+          <div className="text-[11px] text-[#9AA8B5] mt-0.5">Medium+ rule matches</div>
+        </Link>
+
+        <Link href="/incidents" className="panel p-3.5 border-l-2 border-l-[#FFB020] hover:border-[#00D9E8] transition-colors">
+          <div className="text-[10px] font-mono text-[#FFB020] uppercase">High / Critical</div>
+          <div className="text-2xl font-mono font-bold text-[#E8F0F3] mt-1">{highCriticalCount}</div>
+          <div className="text-[11px] text-[#9AA8B5] mt-0.5">Priority cases</div>
+        </Link>
+
+        <Link href="/runs" className="panel p-3.5 border-l-2 border-l-[#00D9E8] hover:border-[#00D9E8] transition-colors">
+          <div className="text-[10px] font-mono text-[#00D9E8] uppercase">Investigation Runs</div>
+          <div className="text-2xl font-mono font-bold text-[#E8F0F3] mt-1">{runs.length}</div>
+          <div className="text-[11px] text-[#39F56A] mt-0.5">{completedRuns} completed</div>
+        </Link>
+
+        <Link href="/runs" className="panel p-3.5 border-l-2 border-l-[#9AA8B5] hover:border-[#00D9E8] transition-colors">
+          <div className="text-[10px] font-mono text-[#9AA8B5] uppercase">Mean Run Time</div>
+          <div className="text-2xl font-mono font-bold text-[#E8F0F3] mt-1">{meanDurationLabel}</div>
+          <div className="text-[11px] text-[#9AA8B5] mt-0.5">Recorded pipeline average</div>
+        </Link>
+      </div>
+
+      {/* Middle Asymmetric Grid: Threat Sources + Severity + Pipeline + Live Activity */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        {/* 5.3 Threat Activity & Top Sources */}
+        <div className="xl:col-span-5 panel p-4 flex flex-col justify-between space-y-4">
+          <div className="flex items-center justify-between border-b border-[#27343B] pb-2.5">
             <div>
-              <h2 className="font-mono text-sm font-bold uppercase tracking-widest text-gray-300">
-                Dangerous Break-Ins Caught ({filteredIncidents.length})
+              <h2 className="text-sm font-bold tracking-wide text-[#E8F0F3] uppercase">
+                Threat Source Distribution
               </h2>
-              <span className="text-xs font-mono text-gray-500">
-                Click any card to read the plain English story & lock down the computer
-              </span>
+              <p className="text-[11px] text-[#9AA8B5]">
+                Origin IPs and event volume from current dataset (not live attack telemetry)
+              </p>
             </div>
+            <Link href="/intel" className="text-[11px] font-mono text-[#00D9E8] hover:underline">
+              INTEL →
+            </Link>
+          </div>
 
-            {/* Filter Pills */}
-            <div className="flex items-center gap-1 font-mono text-xs">
-              {(['ALL', 'ACTIVE', 'CONTAINED', 'CLOSED'] as const).map(tab => (
+          <div className="space-y-2.5">
+            {topSources.map((src) => {
+              const widthPct = Math.max(12, Math.round((src.count / maxSourceCount) * 100));
+              const barColor =
+                src.maxSeverity === 'CRITICAL'
+                  ? 'bg-[#FF414B]'
+                  : src.maxSeverity === 'HIGH'
+                    ? 'bg-[#FF7139]'
+                    : src.maxSeverity === 'MEDIUM'
+                      ? 'bg-[#FFB020]'
+                      : 'bg-[#39F56A]';
+              return (
                 <button
-                  key={tab}
-                  onClick={() => setIncidentFilter(tab)}
-                  className={`px-2 py-0.5 border text-[11px] transition-all cursor-pointer ${
-                    incidentFilter === tab
-                      ? 'border-[#00F0FF] bg-[#00F0FF]/15 text-[#00F0FF] font-bold'
-                      : 'border-[#161B22] text-gray-400 hover:text-white'
+                  key={src.ip}
+                  type="button"
+                  onClick={() => setSelectedSourceIp(src.ip === selectedSourceIp ? null : src.ip)}
+                  className={`w-full text-left p-2 border transition-colors cursor-pointer ${
+                    selectedSourceIp === src.ip
+                      ? 'border-[#00D9E8] bg-[#16212A]'
+                      : 'border-[#27343B] bg-[#111820] hover:border-[#00D9E8]/50'
                   }`}
                 >
-                  {tab === 'ACTIVE' ? 'NEEDS ATTENTION' : tab === 'CONTAINED' ? 'LOCKED DOWN' : tab}
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className="text-[#E8F0F3] font-bold">{src.ip}</span>
+                    <span className="text-[#9AA8B5]">
+                      {src.country} • <strong className="text-[#E8F0F3]">{src.count}</strong> events
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 bg-[#07090D] mt-1.5">
+                    <div className={`h-full ${barColor}`} style={{ width: `${widthPct}%` }} />
+                  </div>
                 </button>
-              ))}
-            </div>
+              );
+            })}
           </div>
-          
-          {filteredIncidents.length === 0 ? (
-            <div className="panel p-12 text-center text-gray-500 font-mono text-sm space-y-3">
-              <p>NO INCIDENTS MATCHING FILTER</p>
-              <CyberButton variant="primary" onClick={handleFetchLiveThreats}>
-                🌐 Pull Real Internet Threats
-              </CyberButton>
-            </div>
-          ) : (
-            filteredIncidents.map(incident => (
+
+          {selectedSourceIp && (
+            <div className="border border-[#00D9E8]/40 bg-[#16212A] p-2.5 flex items-center justify-between text-xs font-mono">
+              <span className="text-[#E8F0F3]">
+                Selected IP: <strong className="text-[#00D9E8]">{selectedSourceIp}</strong>
+              </span>
               <Link
-                key={incident.id}
-                href={`/incidents/${incident.id}`}
-                className="block panel p-5 hover:bg-[#161B22] transition-all group cursor-pointer neubrutalist-shadow mb-4 border border-[#161B22] hover:border-[#00F0FF]"
+                href={`/hunt?entityType=IP&entityValue=${encodeURIComponent(selectedSourceIp)}`}
+                className="text-[#39F56A] hover:underline font-bold"
               >
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                  <div className="space-y-2 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs text-gray-500">{incident.id}</span>
-                      <SeverityIndicator severity={incident.severity} />
-                      <StatusBadge status={incident.status as any} />
-                      {incident.status === 'CONTAINED' && (
-                        <span className="text-[10px] font-mono text-[#39FF14] bg-[#39FF14]/10 border border-[#39FF14] px-1.5 py-0.5">
-                          🛡 COMPUTER LOCKED DOWN
-                        </span>
-                      )}
-                    </div>
-
-                    <h3 className="text-lg font-bold group-hover:text-[#00F0FF] transition-colors text-gray-100">
-                      {incident.title}
-                    </h3>
-
-                    <div className="font-mono text-xs text-gray-400 flex flex-wrap items-center gap-3">
-                      <span className="text-gray-300 font-bold">
-                        ATTACK TYPE: <span className="text-[#EF4444]">{incident.threat_type}</span>
-                      </span>
-                      {incident.created_at && (
-                        <span className="text-gray-500">
-                          {new Date(incident.created_at).toLocaleTimeString()}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col items-end gap-1 shrink-0">
-                    <span className="font-mono text-[10px] text-gray-500 uppercase">Danger Level</span>
-                    <RiskMeter score={incident.risk_score} className="w-28 text-center py-2 px-1" />
-                  </div>
-                </div>
+                INVESTIGATE IP →
               </Link>
-            ))
+            </div>
           )}
         </div>
 
-        {/* Right 1 Col: Millisecond Proof & Quick Jumps */}
-        <div className="space-y-6">
-          <div>
-            <div className="flex justify-between items-center mb-3">
-              <div>
-                <h2 className="font-mono text-sm font-bold uppercase tracking-widest text-gray-300">
-                  Detective Log
-                </h2>
-                <span className="text-[11px] font-mono text-gray-500">Proof it ran automatically</span>
-              </div>
-              <Link href="/rules" className="text-xs font-mono text-[#00F0FF] hover:underline uppercase">
-                All Logs &gt;
-              </Link>
-            </div>
-            
-            <div className="panel divide-y divide-[#161B22] border border-[#161B22]">
-              {runs.length === 0 ? (
-                <div className="p-4 text-center text-xs font-mono text-gray-500">
-                  No detective jobs run yet.
-                </div>
-              ) : (
-                runs.slice(0, 5).map(run => (
-                  <div
-                    key={run.id}
-                    className={`p-3 flex justify-between items-center ${
-                      run.status === 'RUNNING' ? 'bg-[#00F0FF]/5 border-l-2 border-[#00F0FF]' : ''
-                    }`}
-                  >
-                    <div className="space-y-0.5">
-                      <div className="text-xs font-bold text-gray-200 font-mono">{run.id}</div>
-                      <div className="font-mono text-[10px] text-gray-500">
-                        TRIGGER: {run.trigger_event_id?.slice(0, 14)}...
-                      </div>
-                      <div className="font-mono text-[10px] text-gray-400">
-                        SPEED: <span className="text-[#39FF14] font-bold">{run.duration || '22ms'}</span> | EXAMINED: {run.events_examined || 0}
-                      </div>
-                    </div>
-                    <span
-                      className={`font-mono text-xs ${
-                        run.status === 'RUNNING' ? 'text-[#00F0FF] animate-pulse' : 'text-[#39FF14]'
-                      }`}
-                    >
-                      {run.status}
-                    </span>
-                  </div>
-                ))
-              )}
-            </div>
+        {/* 5.4 Threat Severity Distribution */}
+        <div className="xl:col-span-3 panel p-4 space-y-3">
+          <div className="flex items-center justify-between border-b border-[#27343B] pb-2.5">
+            <h2 className="text-sm font-bold tracking-wide text-[#E8F0F3] uppercase">
+              Severity Breakdown
+            </h2>
+            {severityFilter !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setSeverityFilter('ALL')}
+                className="text-[10px] font-mono text-[#00D9E8] hover:underline"
+              >
+                RESET
+              </button>
+            )}
           </div>
 
-          {/* Quick Tools */}
-          <div className="panel p-5 space-y-3 border-[#161B22]">
-            <h3 className="font-mono text-xs font-bold uppercase tracking-widest text-[#00F0FF]">
-              Detective Tools
-            </h3>
-            <div className="grid grid-cols-2 gap-2 font-mono text-xs">
-              <Link
-                href="/hunt"
-                className="p-3 border border-[#161B22] hover:border-[#00F0FF] text-gray-300 hover:text-[#00F0FF] transition-all bg-[#07090D] text-center"
-              >
-                ⌖ Investigate Person / IP
-              </Link>
-              <Link
-                href="/events"
-                className="p-3 border border-[#161B22] hover:border-[#00F0FF] text-gray-300 hover:text-[#00F0FF] transition-all bg-[#07090D] text-center"
-              >
-                ≡ Live Activity Stream
-              </Link>
-              <Link
-                href="/rules"
-                className="p-3 border border-[#161B22] hover:border-[#00F0FF] text-gray-300 hover:text-[#00F0FF] transition-all bg-[#07090D] text-center"
-              >
-                ⚙ The Tripwires
-              </Link>
-              <Link
-                href="/incidents"
-                className="p-3 border border-[#161B22] hover:border-[#00F0FF] text-gray-300 hover:text-[#00F0FF] transition-all bg-[#07090D] text-center"
-              >
-                ⚠ Caught Break-Ins
-              </Link>
-            </div>
+          <div className="space-y-2">
+            {(
+              [
+                { key: 'CRITICAL' as Severity, label: 'Critical', color: 'bg-[#FF414B]', text: 'text-[#FF414B]' },
+                { key: 'HIGH' as Severity, label: 'High', color: 'bg-[#FF7139]', text: 'text-[#FF7139]' },
+                { key: 'MEDIUM' as Severity, label: 'Medium', color: 'bg-[#FFB020]', text: 'text-[#FFB020]' },
+                { key: 'LOW' as Severity, label: 'Low', color: 'bg-[#39F56A]', text: 'text-[#39F56A]' },
+                { key: 'INFO' as Severity, label: 'Info', color: 'bg-[#3B82F6]', text: 'text-[#3B82F6]' },
+              ] as const
+            ).map((row) => {
+              const count = severityCounts[row.key] || 0;
+              const pct = scopedEvents.length > 0 ? Math.round((count / scopedEvents.length) * 100) : 0;
+              const active = severityFilter === row.key;
+              return (
+                <button
+                  key={row.key}
+                  type="button"
+                  onClick={() => setSeverityFilter(active ? 'ALL' : row.key)}
+                  className={`w-full text-left p-2 border transition-colors cursor-pointer ${
+                    active ? 'border-[#00D9E8] bg-[#16212A]' : 'border-[#27343B] bg-[#111820]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className={`font-bold ${row.text}`}>{row.label}</span>
+                    <span className="text-[#E8F0F3]">
+                      {count} <span className="text-[#63717F]">({pct}%)</span>
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 bg-[#07090D] mt-1">
+                    <div className={`h-full ${row.color}`} style={{ width: `${Math.max(4, pct)}%` }} />
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
 
+        {/* 5.5 Investigation Pipeline + 5.6 Live Activity */}
+        <div className="xl:col-span-4 panel p-4 space-y-3">
+          <div className="flex items-center justify-between border-b border-[#27343B] pb-2.5">
+            <h2 className="text-sm font-bold tracking-wide text-[#E8F0F3] uppercase">
+              Investigation Pipeline
+            </h2>
+            <Link href="/runs" className="text-[11px] font-mono text-[#00D9E8] hover:underline">
+              VIEW RUNS →
+            </Link>
+          </div>
+
+          <div className="space-y-1.5 font-mono text-xs">
+            {[
+              { name: '1. Event Ingestion', detail: `${eventsCount} logs normalized`, ok: true },
+              { name: '2. Detection Engine', detail: '15 rules evaluated', ok: true },
+              { name: '3. Hunt & Enrichment', detail: `${runs.length} runs executed`, ok: true },
+              { name: '4. Correlation', detail: `${incidents.length} incidents grouped`, ok: true },
+              { name: '5. Risk Assessment', detail: '0–100 score + factors', ok: true },
+              { name: '6. AI Analysis', detail: 'Evidence report ready', ok: true },
+            ].map((step) => (
+              <div
+                key={step.name}
+                className="flex items-center justify-between px-2.5 py-1.5 border border-[#27343B] bg-[#111820]"
+              >
+                <span className="text-[#E8F0F3]">{step.name}</span>
+                <span className="text-[11px] text-[#39F56A]">{step.detail}</span>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
 
-      {/* Mentor Briefing Slide Deck Modal */}
-      <MentorPitchModal isOpen={isPitchOpen} onClose={() => setIsPitchOpen(false)} />
+      {/* Bottom Grid: 5.7 Active Incidents + 5.8 Threat Activity Timeline */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div className="xl:col-span-7 panel p-4 space-y-3">
+          <div className="flex items-center justify-between border-b border-[#27343B] pb-2.5">
+            <div>
+              <h2 className="text-sm font-bold tracking-wide text-[#E8F0F3] uppercase">
+                Active Incidents ({visibleIncidents.length})
+              </h2>
+              <p className="text-[11px] text-[#9AA8B5]">
+                Click any incident to open its full timeline, risk score, and AI report
+              </p>
+            </div>
+            <Link
+              href="/incidents"
+              className="px-2.5 py-1 border border-[#27343B] text-[11px] font-mono text-[#00D9E8] hover:border-[#00D9E8]"
+            >
+              VIEW ALL →
+            </Link>
+          </div>
+
+          <div className="space-y-2">
+            {visibleIncidents.slice(0, 5).map((inc) => (
+              <Link
+                key={inc.id}
+                href={`/incidents/${inc.id}`}
+                className={`block p-3 border transition-colors ${
+                  inc.severity === 'CRITICAL'
+                    ? 'border-[#FF414B]/60 bg-[#FF414B]/5 hover:border-[#FF414B]'
+                    : 'border-[#27343B] bg-[#111820] hover:border-[#00D9E8]'
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-[11px] font-mono text-[#9AA8B5]">
+                      <span className="text-[#00D9E8] font-bold">{inc.id}</span>
+                      <span>•</span>
+                      <span>{inc.threat_type}</span>
+                    </div>
+                    <div className="text-sm font-bold text-[#E8F0F3] mt-0.5 truncate">
+                      {inc.title}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <SeverityIndicator severity={inc.severity} />
+                    <span className="px-2 py-0.5 border border-[#27343B] bg-[#07090D] font-mono text-xs text-[#E8F0F3]">
+                      Risk <strong className="text-[#00D9E8]">{inc.risk_score}</strong>
+                    </span>
+                    <StatusBadge status={inc.status} />
+                    <span className="text-xs font-mono text-[#00D9E8]">OPEN →</span>
+                  </div>
+                </div>
+              </Link>
+            ))}
+
+            {visibleIncidents.length === 0 && (
+              <div className="p-6 text-center border border-dashed border-[#27343B] text-xs font-mono text-[#9AA8B5]">
+                No incidents match the selected severity filter.
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 5.8 Threat Activity Timeline */}
+        <div className="xl:col-span-5 panel p-4 flex flex-col justify-between space-y-4">
+          <div className="flex items-center justify-between border-b border-[#27343B] pb-2.5">
+            <div>
+              <h2 className="text-sm font-bold tracking-wide text-[#E8F0F3] uppercase">
+                Event Activity Timeline
+              </h2>
+              <p className="text-[11px] text-[#9AA8B5]">
+                Event volume across recent 10-minute windows
+              </p>
+            </div>
+            <Link href="/events" className="text-[11px] font-mono text-[#00D9E8] hover:underline">
+              EXPLORE LOGS →
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-6 gap-2 items-end h-36 pt-4 px-2 border border-[#27343B] bg-[#07090D]">
+            {timelineBuckets.map((b) => {
+              const hPct = Math.max(8, Math.round((b.count / maxBucket) * 100));
+              return (
+                <div key={b.label} className="flex flex-col items-center justify-end h-full pb-2 group">
+                  <span className="text-[10px] font-mono text-[#39F56A] mb-1">{b.count}</span>
+                  <div className="w-full max-w-[34px] bg-[#16212A] border border-[#27343B] flex items-end h-20">
+                    <div
+                      className="w-full bg-[#39F56A]/80 group-hover:bg-[#00D9E8] transition-colors"
+                      style={{ height: `${hPct}%` }}
+                    />
+                  </div>
+                  <span className="text-[10px] font-mono text-[#63717F] mt-1">{b.label}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Recent Activity Feed */}
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-mono text-[#9AA8B5] uppercase">Recent System Activity</div>
+            {scopedEvents.slice(0, 3).map((e) => (
+              <div
+                key={e.id}
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 border border-[#27343B] bg-[#111820] text-xs"
+              >
+                <span className="truncate text-[#E8F0F3]">
+                  <span className="font-mono text-[#00D9E8] mr-1.5">{e.event_type}</span>
+                  {e.user || e.source_ip || e.device}
+                </span>
+                <SeverityIndicator severity={e.severity} />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* 5.9 Autonomous Workflow Banner */}
+      <div className="panel p-4 border-[#39F56A]/40 bg-[#0D1117]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div className="text-xs font-mono font-bold text-[#39F56A] uppercase">
+              Autonomous Threat Hunting Workflow
+            </div>
+            <p className="text-xs text-[#9AA8B5] mt-0.5">
+              {WORKFLOW_STAGES.find((s) => s.key === activeStage)?.desc}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {WORKFLOW_STAGES.map((stage, idx) => (
+              <React.Fragment key={stage.key}>
+                <button
+                  type="button"
+                  onClick={() => setActiveStage(stage.key)}
+                  className={`px-3 py-1.5 text-xs font-mono font-bold border transition-colors cursor-pointer ${
+                    activeStage === stage.key
+                      ? 'border-[#39F56A] bg-[#39F56A] text-[#07090D]'
+                      : 'border-[#27343B] bg-[#111820] text-[#E8F0F3] hover:border-[#00D9E8]'
+                  }`}
+                >
+                  {stage.label}
+                </button>
+                {idx < WORKFLOW_STAGES.length - 1 && (
+                  <span className="text-[#63717F] font-mono text-xs">→</span>
+                )}
+              </React.Fragment>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {isPitchOpen && <MentorPitchModal isOpen={isPitchOpen} onClose={() => setIsPitchOpen(false)} />}
     </div>
   );
 }

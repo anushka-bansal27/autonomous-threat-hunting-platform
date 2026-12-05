@@ -1,49 +1,122 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
-
-const INDICATORS = [
-  { value: '185.88.92.1', type: 'IPv4', source: 'Synthetic Demo Feed', category: 'SSH Brute Force', confidence: 'HIGH', related: 'evt-demo-01' },
-  { value: '194.26.29.112', type: 'IPv4', source: 'Abuse.ch Feodo Tracker (Reference)', category: 'Botnet C2', confidence: 'HIGH', related: 'evt-demo-05' },
-  { value: '45.33.22.1', type: 'IPv4', source: 'Synthetic Demo Feed', category: 'Port Scanner', confidence: 'MEDIUM', related: 'evt-demo-06' },
-  { value: 'CVE-2024-3400', type: 'CVE', source: 'CISA KEV Catalog', category: 'Command Injection', confidence: 'VERIFIED', related: 'External Advisory' },
-];
+import { DEMO_THREAT_INTEL, ThreatIntelIndicator } from '@/lib/demo-data';
 
 export default function ThreatIntelPage() {
+  const [indicators] = useState<ThreatIntelIndicator[]>(DEMO_THREAT_INTEL);
+  const [typeFilter, setTypeFilter] = useState<'ALL' | 'IP' | 'CVE' | 'DOMAIN'>('ALL');
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+
+  const visible = indicators.filter((i) => typeFilter === 'ALL' || i.type === typeFilter);
+
+  const handleLiveSync = async () => {
+    setSyncing(true);
+    setSyncMessage(null);
+    try {
+      const res = await fetch('/api/live-threats', { method: 'POST' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setSyncMessage(data.message || 'Pulled live CISA KEV and Abuse.ch feeds.');
+    } catch {
+      setSyncMessage('Static hosting mode: showing built-in demo & reference indicators. Run locally with npm run dev for live CISA/Abuse.ch HTTP fetch.');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto">
-      <div className="border-b border-[#27343B] pb-4">
-        <h1 className="text-2xl font-bold tracking-tight text-[#E8F0F3]">THREAT INTELLIGENCE</h1>
-        <p className="text-sm text-[#9AA8B5]">
-          External threat indicators (CISA KEV, Abuse.ch) clearly separated from internal event telemetry.
-        </p>
+    <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#27343B] pb-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#E8F0F3]">THREAT INTELLIGENCE</h1>
+          <p className="text-xs md:text-sm text-[#9AA8B5] mt-1">
+            External threat watchlists and reference catalogs, clearly separated from synthetic demo indicators.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleLiveSync}
+          disabled={syncing}
+          className="px-4 py-2 border border-[#00D9E8] bg-[#00D9E8]/10 text-[#00D9E8] hover:bg-[#00D9E8] hover:text-[#07090D] font-mono text-xs font-bold transition-colors cursor-pointer"
+        >
+          {syncing ? 'SYNCING FEEDS...' : '↻ SYNC CISA & ABUSE.CH FEEDS'}
+        </button>
       </div>
 
-      <div className="border border-[#27343B] bg-[#0D1117] overflow-x-auto">
-        <table className="w-full text-left border-collapse text-xs">
+      {syncMessage && (
+        <div className="border border-[#00D9E8] bg-[#111820] px-4 py-2.5 text-xs font-mono text-[#E8F0F3]">
+          {syncMessage}
+        </div>
+      )}
+
+      <div className="flex items-center gap-2">
+        {(['ALL', 'IP', 'CVE', 'DOMAIN'] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => setTypeFilter(t)}
+            className={`px-3 py-1.5 text-xs font-mono border cursor-pointer ${
+              typeFilter === t
+                ? 'border-[#00D9E8] bg-[#00D9E8]/15 text-[#00D9E8] font-bold'
+                : 'border-[#27343B] bg-[#111820] text-[#9AA8B5]'
+            }`}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+
+      <div className="panel overflow-x-auto">
+        <table className="w-full data-table text-xs">
           <thead>
-            <tr className="border-b border-[#27343B] bg-[#111820] font-mono text-[#9AA8B5]">
-              <th className="p-3">INDICATOR</th>
-              <th className="p-3">TYPE</th>
-              <th className="p-3">SOURCE</th>
-              <th className="p-3">CATEGORY</th>
-              <th className="p-3">CONFIDENCE</th>
-              <th className="p-3">ACTION</th>
+            <tr>
+              <th>Indicator</th>
+              <th>Type</th>
+              <th>Source</th>
+              <th>Category</th>
+              <th>Confidence</th>
+              <th>Matched Events</th>
+              <th>Action</th>
             </tr>
           </thead>
           <tbody>
-            {INDICATORS.map((ind) => (
-              <tr key={ind.value} className="border-b border-[#27343B]/60 hover:bg-[#16212A]">
-                <td className="p-3 font-mono font-bold text-[#00D9E8]">{ind.value}</td>
-                <td className="p-3 font-mono text-[#E8F0F3]">{ind.type}</td>
-                <td className="p-3 text-[#9AA8B5]">{ind.source}</td>
-                <td className="p-3 text-[#E8F0F3]">{ind.category}</td>
-                <td className="p-3 font-mono font-bold text-[#FFB020]">{ind.confidence}</td>
-                <td className="p-3">
-                  <Link href="/hunt" className="text-[#00D9E8] font-mono hover:underline">
-                    Hunt Indicator →
-                  </Link>
+            {visible.map((item) => (
+              <tr key={item.id}>
+                <td>
+                  <div className="font-mono font-bold text-[#E8F0F3]">{item.indicator}</div>
+                  <div className="text-[11px] text-[#9AA8B5] mt-0.5">{item.notes}</div>
+                </td>
+                <td className="font-mono text-[#00D9E8]">{item.type}</td>
+                <td>
+                  <span className="text-[#E8F0F3]">{item.source}</span>
+                  <span
+                    className={`ml-2 px-1.5 py-0.5 text-[10px] font-mono border ${
+                      item.synthetic
+                        ? 'border-[#FFB020]/50 text-[#FFB020] bg-[#FFB020]/10'
+                        : 'border-[#39F56A]/50 text-[#39F56A] bg-[#39F56A]/10'
+                    }`}
+                  >
+                    {item.synthetic ? 'SYNTHETIC DEMO' : 'PUBLIC REFERENCE'}
+                  </span>
+                </td>
+                <td className="text-[#9AA8B5]">{item.category}</td>
+                <td className="font-mono font-bold text-[#E8F0F3]">{item.confidence}</td>
+                <td className="font-mono text-[#E8F0F3]">{item.related_events}</td>
+                <td>
+                  {item.type === 'IP' ? (
+                    <Link
+                      href={`/hunt?entityType=IP&entityValue=${encodeURIComponent(item.indicator)}`}
+                      className="font-mono text-[#00D9E8] hover:underline"
+                    >
+                      HUNT IP →
+                    </Link>
+                  ) : (
+                    <span className="font-mono text-[#63717F]">CATALOG REF</span>
+                  )}
                 </td>
               </tr>
             ))}

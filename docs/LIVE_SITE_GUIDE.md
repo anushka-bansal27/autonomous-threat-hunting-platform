@@ -1,39 +1,47 @@
-# Live Site User Guide — DETECTIVE (Autonomous Cyber Threat Hunting Platform)
+# Mentor Presentation & Live Site Guide — DETECTIVE
 
-**Live URL:** https://anushka-bansal27.github.io/autonomous-threat-hunting-platform/
+**Live Site:** https://anushka-bansal27.github.io/autonomous-threat-hunting-platform/
 
-> **Demo Environment Note:** The GitHub Pages deployment is a static site. It automatically loads built-in synthetic demo data (`DEMO_INCIDENTS` and `DEMO_EVENTS`) and runs client-side hunt filtering so you can demonstrate the full UI without configuring Firebase secrets. Server-side API routes (`/api/seed`, `/api/live-threats`, `/api/incidents/playbook`) require running `npm run dev` locally.
-
----
-
-## 1. Left Navigation (11 Routes)
-The **DETECTIVE** sidebar provides direct access to every screen:
-
-1. **Command Center (`/`)**: Main SOC overview, active incidents, MITRE ATT&CK matrix, and Global Threat Radar.
-2. **Incidents (`/incidents`)**: Filterable list of caught break-ins and active cases.
-3. **Threat Hunting (`/hunt`)**: Cross-log entity search by User, IP, Device, or Process.
-4. **Event Explorer (`/events`)**: Normalized security event log stream with severity and type filters.
-5. **Detection Rules (`/rules`)**: 15 active MITRE ATT&CK detection rules (`RUL-01`–`RUL-15`).
-6. **Investigation Runs (`/runs`)**: Execution history of the 6-stage autonomous pipeline.
-7. **Threat Intelligence (`/intel`)**: External indicators (CISA KEV, Abuse.ch Feodo) separated from internal telemetry.
-8. **Entities (`/entities`)**: Observed users, IP addresses, devices, and processes.
-9. **Reports (`/reports`)**: Exportable incident dossiers (PDF/Print) and JSON evidence downloads.
-10. **Data Sources (`/sources`)**: Connected telemetry sources and runtime status.
-11. **Settings (`/settings`)**: Correlation time window, risk threshold, and demo mode controls.
+> **Demo Environment Notice:** On GitHub Pages (static hosting), DETECTIVE automatically loads a coherent synthetic security dataset (`DEMO_EVENTS`, `DEMO_INCIDENTS`, `DEMO_RUNS`) so every screen, search, risk score, behavioral anomaly score, and simulated SOAR playbook works out of the box without exposing credentials.
 
 ---
 
-## 2. Recommended Mentor Walkthrough
+## 1. What DETECTIVE Does (1-Sentence Pitch)
+Instead of stopping at a single alert like *"Suspicious login detected"*, **DETECTIVE** follows a 5-stage workflow:
 
-1. **Start at Command Center (`/`)**: Show the active demo case and overall threat posture.
-2. **Open Incidents (`/incidents`) → Click `demo-incident` (`/incidents/demo-incident`)**: Walk through the triggering event, lateral movement graph, deterministic risk score (`94/100`), plain-English AI dossier, and **Export Forensic PDF**.
-3. **Open Threat Hunting (`/hunt`)**: Click a Quick Clue (`alex.morgan`, `185.88.92.1`, `CORP-LAP-02`) to show correlated events and connected entities.
-4. **Open Investigation Runs (`/runs`) & Detection Rules (`/rules`)**: Show the 6-stage pipeline execution (`128 ms`) and all 15 MITRE ATT&CK rules.
-5. **Open Reports (`/reports`)**: Demonstrate JSON evidence export and printable forensic dossiers.
+**DETECT → HUNT → CORRELATE → ASSESS → EXPLAIN**
+
+It connects scattered clues across logins, scripts, and network connections into one timeline, scores the risk (`0–100`), computes a supporting behavioral anomaly score, and explains what happened in plain English with recommended analyst checks.
 
 ---
 
-## 3. Running Locally (Full Backend + Firestore Mode)
+## 2. All 11 Navigation Screens (Left Sidebar)
+1. **Command Center (`/`)**: Main operations overview with 6 live counters, threat source distribution, clickable severity breakdown, 6-stage investigation pipeline, active incidents, and recent activity timeline.
+2. **Incidents (`/incidents`)**: Filterable list of all caught break-in cases (`demo-incident`, `INC-000783`, `INC-000782`).
+3. **Threat Hunting (`/hunt`)**: Cross-log entity search with clickable Quick Clues (`alex.morgan`, `185.88.92.1`, `CORP-LAP-02`).
+4. **Event Explorer (`/events`)**: Filterable security log table with detail drawer inspection.
+5. **Detection Rules (`/rules`)**: All 15 implemented MITRE ATT&CK rules (`RUL-01`–`RUL-15`) and audit trail.
+6. **Investigation Runs (`/runs`)**: Stage-by-stage execution history (`Trigger received → AI explanation generated`).
+7. **Threat Intelligence (`/intel`)**: Synthetic demo watchlist vs. public CISA KEV / Abuse.ch reference feeds.
+8. **Entities (`/entities`)**: Every user, IP, device, and process observed in logs with one-click pivot to Threat Hunting.
+9. **Reports (`/reports`)**: One-click JSON and CSV evidence downloads plus printable incident briefings.
+10. **Data Sources (`/sources`)**: Transparent status of synthetic data, JSON file validator, Firestore, and feeds.
+11. **Settings (`/settings`)**: Configurable correlation time window, risk threshold, and AI provider mode.
+
+---
+
+## 3. 3-Minute Professor Demo Script
+1. **Start at Command Center (`/`)**: Point out the **Active Incidents (3)**, **Threat Source Distribution**, **Severity Breakdown**, and the **DETECT → HUNT → CORRELATE → ASSESS → EXPLAIN** strip at the bottom.
+2. **Open the Main Case (`/incidents/demo-incident`)**: Click **`Possible Account Compromise — alex.morgan`**.
+   - Show how 5 separate events (2 failed SSH logins → 1 successful login → PowerShell execution → 142 MB upload) were grouped into one incident.
+   - Highlight the **Behavioral Anomaly Score** (supporting evidence, not proof of maliciousness), the **0–100 Risk Score**, the **Lateral Movement Graph**, and the **Plain-English AI Report**.
+   - Click **RUN 5-STEP SOAR PLAYBOOK** to demonstrate simulated automated containment, and **Export Forensic PDF** for printable evidence.
+3. **Pivot to Threat Hunting (`/hunt`)**: Click `alex.morgan (User)` or `185.88.92.1` to show instant cross-log clue correlation.
+4. **Show Supporting Depth**: Briefly click **Investigation Runs (`/runs`)**, **Entities (`/entities`)**, and **Reports (`/reports`)**.
+
+---
+
+## 4. Running Locally with Live Firestore & API Routes
 ```bash
 npm install
 npm run dev

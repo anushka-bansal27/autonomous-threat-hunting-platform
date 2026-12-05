@@ -3,19 +3,21 @@
 @theme inline {
   --color-cyber-bg: #07090D;
   --color-cyber-panel: #0D1117;
-  --color-cyber-border: #161B22;
-  --color-cyber-accent: #00F0FF;
-  --color-cyber-accent-secondary: #39FF14;
-  
-  --color-sev-normal: #4ADE80;
-  --color-sev-info: #3B82F6;
-  --color-sev-low: #22C55E;
-  --color-sev-medium: #F59E0B;
-  --color-sev-high: #F97316;
-  --color-sev-critical: #EF4444;
+  --color-cyber-elevated: #111820;
+  --color-cyber-active: #16212A;
+  --color-cyber-border: #27343B;
+  --color-cyber-accent: #00D9E8;
+  --color-cyber-accent-secondary: #39F56A;
 
-  --font-sans: var(--font-space-grotesk);
-  --font-mono: var(--font-jetbrains-mono);
+  --color-sev-normal: #39F56A;
+  --color-sev-info: #3B82F6;
+  --color-sev-low: #39F56A;
+  --color-sev-medium: #FFB020;
+  --color-sev-high: #FF7139;
+  --color-sev-critical: #FF414B;
+
+  --font-sans: var(--font-space-grotesk), var(--font-inter), sans-serif;
+  --font-mono: var(--font-jetbrains-mono), monospace;
 }
 
 :root {
@@ -24,15 +26,14 @@
 
 body {
   background-color: #07090D;
-  background-image: 
-    linear-gradient(rgba(22, 27, 34, 0.35) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(22, 27, 34, 0.35) 1px, transparent 1px);
+  background-image:
+    linear-gradient(rgba(39, 52, 59, 0.22) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(39, 52, 59, 0.22) 1px, transparent 1px);
   background-size: 28px 28px;
-  color: #e5e7eb;
-  font-family: var(--font-sans), sans-serif;
+  color: #E8F0F3;
+  font-family: var(--font-sans);
 }
 
-/* Custom cyber scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -41,42 +42,46 @@ body {
   background: #07090D;
 }
 ::-webkit-scrollbar-thumb {
-  background: #161B22;
-  border-radius: 0px;
+  background: #27343B;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #00F0FF;
+  background: #00D9E8;
 }
 
 .panel {
-  border: 1px solid var(--color-cyber-border);
+  border: 1px solid #27343B;
   background-color: #0D1117;
 }
 
+.panel-elevated {
+  border: 1px solid #27343B;
+  background-color: #111820;
+}
+
 .neubrutalist-shadow {
-  box-shadow: 4px 4px 0px rgba(0, 240, 255, 0.25);
+  box-shadow: 3px 3px 0px rgba(0, 217, 232, 0.22);
 }
 
 .neubrutalist-border {
-  border: 2px solid var(--color-cyber-border);
+  border: 2px solid #27343B;
 }
 
 .cyber-button {
   background-color: transparent;
-  border: 1px solid var(--color-cyber-accent);
-  color: var(--color-cyber-accent);
+  border: 1px solid #00D9E8;
+  color: #00D9E8;
   text-transform: uppercase;
-  font-family: var(--font-mono), monospace;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
   padding: 0.5rem 1rem;
-  transition: all 0.2s;
+  transition: all 0.15s ease;
   cursor: pointer;
 }
 
 .cyber-button:hover {
-  background-color: var(--color-cyber-accent);
-  color: var(--color-cyber-bg);
-  box-shadow: 4px 4px 0px rgba(0, 240, 255, 0.35);
+  background-color: #00D9E8;
+  color: #07090D;
+  box-shadow: 3px 3px 0px rgba(0, 217, 232, 0.35);
 }
 
 .timeline-line {
@@ -85,25 +90,44 @@ body {
   top: 1.5rem;
   bottom: -0.5rem;
   width: 2px;
-  background-color: var(--color-cyber-border);
+  background-color: #27343B;
 }
 
 .data-table th {
   text-align: left;
   text-transform: uppercase;
-  font-family: var(--font-mono), monospace;
-  font-size: 0.75rem;
-  color: #9ca3af;
-  border-bottom: 1px solid var(--color-cyber-border);
-  padding: 0.75rem 1rem;
-  background-color: rgba(7, 9, 13, 0.8);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  color: #9AA8B5;
+  border-bottom: 1px solid #27343B;
+  padding: 0.65rem 0.9rem;
+  background-color: rgba(7, 9, 13, 0.85);
 }
 
 .data-table td {
-  padding: 0.75rem 1rem;
-  border-bottom: 1px solid var(--color-cyber-border);
+  padding: 0.65rem 0.9rem;
+  border-bottom: 1px solid #27343B;
 }
 
 .data-table tbody tr:hover {
-  background-color: rgba(22, 27, 34, 0.7);
+  background-color: rgba(22, 33, 42, 0.75);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  nav, header button, .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+    color: #111 !important;
+  }
 }

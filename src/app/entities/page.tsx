@@ -1,50 +1,159 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { DEMO_EVENTS } from '@/lib/demo-data';
+import { Severity } from '@/types';
+import { SeverityIndicator } from '@/components/ui/SeverityIndicator';
+
+interface EntitySummary {
+  value: string;
+  kind: 'USER' | 'IP' | 'DEVICE' | 'PROCESS';
+  eventCount: number;
+  maxSeverity: Severity;
+  lastSeen: Date;
+  incidents: string[];
+}
 
 export default function EntitiesPage() {
-  const users = [...new Set(DEMO_EVENTS.map((e) => e.user).filter(Boolean) as string[])];
-  const ips = [...new Set(DEMO_EVENTS.flatMap((e) => [e.source_ip, e.destination_ip]).filter(Boolean) as string[])];
-  const devices = [...new Set(DEMO_EVENTS.map((e) => e.device).filter(Boolean) as string[])];
-  const processes = [...new Set(DEMO_EVENTS.map((e) => e.process).filter(Boolean) as string[])];
+  const [kindFilter, setKindFilter] = useState<'ALL' | 'USER' | 'IP' | 'DEVICE' | 'PROCESS'>('ALL');
+  const [search, setSearch] = useState('');
 
-  const groups = [
-    { title: 'User Accounts', items: users, color: 'text-[#00D9E8]' },
-    { title: 'IP Addresses', items: ips, color: 'text-[#FF7139]' },
-    { title: 'Devices & Hosts', items: devices, color: 'text-[#39F56A]' },
-    { title: 'Processes', items: processes, color: 'text-[#FFB020]' },
-  ];
+  const entities = useMemo(() => {
+    const map = new Map<string, EntitySummary>();
+    const rank: Record<Severity, number> = { CRITICAL: 5, HIGH: 4, MEDIUM: 3, LOW: 2, INFO: 1 };
+
+    const add = (kind: EntitySummary['kind'], value: string | undefined, ev: typeof DEMO_EVENTS[number]) => {
+      if (!value) return;
+      const key = `${kind}:${value}`;
+      const existing = map.get(key);
+      const ts = new Date(ev.timestamp);
+      if (!existing) {
+        map.set(key, {
+          kind,
+          value,
+          eventCount: 1,
+          maxSeverity: ev.severity,
+          lastSeen: ts,
+          incidents: ev.incidentId ? [ev.incidentId] : [],
+        });
+      } else {
+        existing.eventCount += 1;
+        if (rank[ev.severity] > rank[existing.maxSeverity]) existing.maxSeverity = ev.severity;
+        if (ts > existing.lastSeen) existing.lastSeen = ts;
+        if (ev.incidentId && !existing.incidents.includes(ev.incidentId)) {
+          existing.incidents.push(ev.incidentId);
+        }
+      }
+    };
+
+    DEMO_EVENTS.forEach((ev) => {
+      add('USER', ev.user, ev);
+      add('IP', ev.source_ip, ev);
+      add('IP', ev.destination_ip, ev);
+      add('DEVICE', ev.device, ev);
+      add('PROCESS', ev.process, ev);
+    });
+
+    return Array.from(map.values()).sort((a, b) => b.eventCount - a.eventCount);
+  }, []);
+
+  const visible = entities.filter((e) => {
+    if (kindFilter !== 'ALL' && e.kind !== kindFilter) return false;
+    if (search.trim() && !e.value.toLowerCase().includes(search.trim().toLowerCase())) return false;
+    return true;
+  });
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto">
-      <div className="border-b border-[#27343B] pb-4">
-        <h1 className="text-2xl font-bold tracking-tight text-[#E8F0F3]">ENTITY EXPLORER</h1>
-        <p className="text-sm text-[#9AA8B5]">
-          Observed users, IPs, devices, and processes extracted from security telemetry.
-        </p>
+    <div className="p-4 md:p-6 max-w-[1600px] mx-auto space-y-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#27343B] pb-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#E8F0F3]">ENTITY EXPLORER</h1>
+          <p className="text-xs md:text-sm text-[#9AA8B5] mt-1">
+            Inspect every user, IP address, computer, and program seen in security logs.
+          </p>
+        </div>
+
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Filter by name, IP, or device..."
+          className="bg-[#0D1117] border border-[#27343B] px-3 py-2 text-xs font-mono text-[#E8F0F3] w-full md:w-72 focus:border-[#00D9E8] focus:outline-none"
+        />
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {groups.map((g) => (
-          <div key={g.title} className="border border-[#27343B] bg-[#0D1117] p-4 space-y-3">
-            <div className="text-xs font-mono uppercase text-[#9AA8B5] border-b border-[#27343B] pb-2">
-              {g.title} ({g.items.length})
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {g.items.map((item) => (
-                <Link
-                  key={item}
-                  href="/hunt"
-                  className={`px-2.5 py-1.5 text-xs font-mono border border-[#27343B] bg-[#111820] hover:border-[#00D9E8] ${g.color}`}
-                >
-                  {item}
-                </Link>
-              ))}
-            </div>
-          </div>
+      <div className="flex flex-wrap gap-2">
+        {(['ALL', 'USER', 'IP', 'DEVICE', 'PROCESS'] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setKindFilter(k)}
+            className={`px-3 py-1.5 text-xs font-mono border cursor-pointer ${
+              kindFilter === k
+                ? 'border-[#00D9E8] bg-[#00D9E8]/15 text-[#00D9E8] font-bold'
+                : 'border-[#27343B] bg-[#111820] text-[#9AA8B5]'
+            }`}
+          >
+            {k}
+          </button>
         ))}
+      </div>
+
+      <div className="panel overflow-x-auto">
+        <table className="w-full data-table text-xs">
+          <thead>
+            <tr>
+              <th>Entity</th>
+              <th>Type</th>
+              <th>Events</th>
+              <th>Highest Severity</th>
+              <th>Linked Incidents</th>
+              <th>Last Seen</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((ent) => (
+              <tr key={`${ent.kind}-${ent.value}`}>
+                <td className="font-mono font-bold text-[#E8F0F3]">{ent.value}</td>
+                <td className="font-mono text-[#00D9E8]">{ent.kind}</td>
+                <td className="font-mono text-[#E8F0F3]">{ent.eventCount}</td>
+                <td>
+                  <SeverityIndicator severity={ent.maxSeverity} />
+                </td>
+                <td className="font-mono">
+                  {ent.incidents.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {ent.incidents.map((id) => (
+                        <Link
+                          key={id}
+                          href={`/incidents/${id}`}
+                          className="px-1.5 py-0.5 border border-[#FF414B]/50 text-[#FF414B] hover:bg-[#FF414B]/10"
+                        >
+                          {id}
+                        </Link>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-[#63717F]">None</span>
+                  )}
+                </td>
+                <td className="font-mono text-[#9AA8B5]">
+                  {ent.lastSeen.toLocaleTimeString()}
+                </td>
+                <td>
+                  <Link
+                    href={`/hunt?entityType=${ent.kind}&entityValue=${encodeURIComponent(ent.value)}`}
+                    className="font-mono text-[#39F56A] hover:underline"
+                  >
+                    HUNT CLUES →
+                  </Link>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   );

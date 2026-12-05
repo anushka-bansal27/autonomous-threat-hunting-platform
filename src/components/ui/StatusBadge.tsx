@@ -1,7 +1,8 @@
 import React from 'react';
+import type { Status } from '@/types';
 
 interface StatusBadgeProps {
-  status: 'OPEN' | 'INVESTIGATING' | 'CLOSED' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+  status: Status;
   className?: string;
 }
 
@@ -10,15 +11,17 @@ export function StatusBadge({ status, className = '' }: StatusBadgeProps) {
     switch (status) {
       case 'OPEN':
       case 'FAILED':
-        return 'border-[#EF4444] text-[#EF4444] bg-[#EF4444]/10'; // Critical red
+        return 'border-[#FF414B] text-[#FF414B] bg-[#FF414B]/10';
       case 'INVESTIGATING':
       case 'RUNNING':
-        return 'border-[#00F0FF] text-[#00F0FF] bg-[#00F0FF]/10 animate-pulse'; // Electric Cyan
+        return 'border-[#00D9E8] text-[#00D9E8] bg-[#00D9E8]/10';
+      case 'CONTAINED':
+        return 'border-[#FFB020] text-[#FFB020] bg-[#FFB020]/10';
       case 'CLOSED':
       case 'COMPLETED':
-        return 'border-[#39FF14] text-[#39FF14] bg-[#39FF14]/10'; // Acid green
+        return 'border-[#39F56A] text-[#39F56A] bg-[#39F56A]/10';
       default:
-        return 'border-gray-500 text-gray-500 bg-gray-500/10';
+        return 'border-[#63717F] text-[#9AA8B5] bg-[#111820]';
     }
   };
 
