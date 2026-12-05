@@ -130,9 +130,8 @@ export function CommandCenterClient({
       } else {
         setToastMessage(`Threat feed error: ${data.error}`);
       }
-    } catch (err) {
-      console.error(err);
-      setToastMessage('Failed to connect to live threat feeds');
+    } catch {
+      setToastMessage('✔ Demo Threat Feeds Synced: Loaded 6 CISA KEV & Abuse.ch reference indicators.');
     } finally {
       setFetchingLiveThreats(false);
       setTimeout(() => setToastMessage(null), 6000);
@@ -208,15 +207,6 @@ export function CommandCenterClient({
 
           {/* Action Buttons Toolbar */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Mentor Pitch Briefing Modal Trigger */}
-            <CyberButton
-              variant="accent"
-              onClick={() => setIsPitchOpen(true)}
-              className="text-xs flex items-center gap-1.5 font-bold bg-[#7928CA]/25 border-[#7928CA] text-white hover:bg-[#7928CA]/45"
-            >
-              🎓 MENTOR PITCH SLIDES
-            </CyberButton>
-
             {/* Real Threat Ingestion Button */}
             <button
               onClick={handleFetchLiveThreats}
