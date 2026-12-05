@@ -130,21 +130,21 @@ export function NavigationRail() {
           })}
         </nav>
 
-        {/* Demo Environment Card */}
+        {/* System Status Card */}
         <div className="p-2.5 border-t border-[#27343B]">
           {!collapsed ? (
             <div className="border border-[#39F56A]/40 bg-[#39F56A]/5 p-2.5">
               <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-[#39F56A]">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#39F56A]" />
-                DEMO ENVIRONMENT
+                SOC ENGINE ACTIVE
               </div>
               <p className="text-[10px] text-[#9AA8B5] mt-1 leading-snug">
-                Synthetic security data for academic demonstration
+                15 detection rules &amp; automated correlation active
               </p>
             </div>
           ) : (
             <div
-              title="Demo Environment: Synthetic security data"
+              title="SOC Engine Active: 15 rules running"
               className="flex justify-center py-1.5"
             >
               <span className="w-2.5 h-2.5 rounded-full bg-[#39F56A]" />

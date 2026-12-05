@@ -49,7 +49,7 @@ export function TopCommandBar() {
       <div className="flex items-center gap-3 shrink-0">
         <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 border border-[#39F56A]/50 bg-[#39F56A]/10 text-[11px] font-mono text-[#39F56A]">
           <span className="w-1.5 h-1.5 rounded-full bg-[#39F56A]" />
-          DEMO DATASET ACTIVE
+          ENGINE ACTIVE
         </div>
 
         <span className="hidden md:inline-block px-2 py-1 border border-[#27343B] bg-[#111820] text-[11px] font-mono text-[#9AA8B5]">

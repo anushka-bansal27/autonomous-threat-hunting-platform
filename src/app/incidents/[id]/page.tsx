@@ -9,6 +9,7 @@ import { DEMO_AI_ANALYSES, DEMO_EVENTS, DEMO_INCIDENTS } from "@/lib/demo-data";
 export async function generateStaticParams() {
   return [
     { id: "demo-incident" },
+    { id: "INC-000785" },
     { id: "INC-000783" },
     { id: "INC-000782" },
   ];

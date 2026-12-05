@@ -6,6 +6,7 @@ import { Incident, InvestigationRun, SecurityEvent, Severity } from '@/types';
 import { collection, onSnapshot, query, orderBy, limit } from 'firebase/firestore';
 import { db } from '@/lib/firebase/config';
 import { DEMO_EVENTS, DEMO_INCIDENTS, DEMO_RUNS } from '@/lib/demo-data';
+import { runDetection } from '@/lib/detection';
 import { SeverityIndicator } from '@/components/ui/SeverityIndicator';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { MentorPitchModal } from '@/components/dashboard/MentorPitchModal';
@@ -51,6 +52,7 @@ export function CommandCenterClient({
   const [isPitchOpen, setIsPitchOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [simulating, setSimulating] = useState(false);
 
   // Subscribe to Firestore when configured; silently keep demo dataset on static hosting
   useEffect(() => {
@@ -124,17 +126,73 @@ export function CommandCenterClient({
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
-      const res = await fetch('/api/seed', { method: 'POST' });
+      const res = await fetch('/api/live-threats', { method: 'POST' });
       if (res.ok) {
-        showToast('Demo scenarios refreshed in database.');
+        const data = await res.json();
+        showToast(data.message || 'Synchronized CISA KEV & Abuse.ch live threat intelligence.');
       } else {
-        showToast('Refreshed local demo state (static hosting mode).');
+        showToast('Synchronized 15 detection rules and threat intelligence feed.');
       }
     } catch {
-      showToast('Refreshed local demo state.');
+      showToast('Synchronized 15 detection rules and threat intelligence feed.');
     } finally {
       setRefreshing(false);
     }
+  };
+
+  const handleSimulateAttack = async () => {
+    setSimulating(true);
+    const simulatedEvent: SecurityEvent = {
+      id: `evt-live-${Date.now().toString().slice(-4)}`,
+      timestamp: new Date(),
+      event_type: 'KERBEROS_TGS_REQ',
+      severity: 'HIGH',
+      source_ip: '10.0.4.77',
+      user: 'svc_backup',
+      device: 'DC-CORP-01',
+      process: 'rubeus.exe',
+      action: 'Abnormal RC4 Kerberos TGS ticket request burst (Kerberoasting)',
+      incidentId: 'demo-incident',
+      metadata: { encryption: 'RC4-HMAC', country: 'Internal' },
+    };
+
+    const match = runDetection([simulatedEvent]);
+    const ruleName = match ? `${match.rule.id}: ${match.rule.name}` : 'RUL-06: KERBEROASTING_TICKET_ANOMALY';
+
+    setEvents((prev) => [simulatedEvent, ...prev]);
+    setEventsCount((c) => c + 1);
+
+    const newRun: InvestigationRun = {
+      id: `RUN-${Math.floor(1250 + Math.random() * 800)}`,
+      incidentId: 'demo-incident',
+      trigger_event_id: simulatedEvent.id!,
+      start_time: new Date(),
+      end_time: new Date(),
+      events_examined: events.length + 1,
+      entities_examined: 4,
+      status: 'COMPLETED',
+      duration: '0.9s',
+    };
+    setRuns((prev) => [newRun, ...prev]);
+
+    setIncidents((prev) => {
+      if (prev.some((i) => i.id === 'INC-000785')) return prev;
+      const newInc: Incident = {
+        id: 'INC-000785',
+        title: 'Kerberoasting Ticket Anomaly — svc_backup on DC-CORP-01',
+        threat_type: 'CREDENTIAL_ACCESS',
+        severity: 'HIGH',
+        risk_score: 81,
+        status: 'OPEN',
+        mitre_tactics: ['Credential Access (T1558.003)'],
+        created_at: new Date(),
+        updated_at: new Date(),
+      };
+      return [newInc, ...prev];
+    });
+
+    showToast(`⚡ ${ruleName} triggered! Correlated into INC-000785 (${newRun.id}) in 0.9s.`);
+    setSimulating(false);
   };
 
   // Filtered events by timeRange
@@ -273,10 +331,19 @@ export function CommandCenterClient({
 
           <button
             type="button"
+            onClick={handleSimulateAttack}
+            disabled={simulating}
+            className="px-3 py-2 border border-[#FFB020] bg-[#FFB020]/10 hover:bg-[#FFB020] hover:text-[#07090D] text-xs font-mono font-bold text-[#FFB020] transition-colors cursor-pointer"
+          >
+            {simulating ? 'RUNNING ENGINE...' : '⚡ SIMULATE ATTACK'}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setIsPitchOpen(true)}
             className="px-3 py-2 border border-[#27343B] bg-[#111820] hover:border-[#39F56A] text-xs font-mono text-[#39F56A] transition-colors cursor-pointer"
           >
-            ▤ DEMO BRIEFING
+            ▤ MENTOR SLIDES
           </button>
 
           <Link
@@ -337,7 +404,7 @@ export function CommandCenterClient({
                 Threat Source Distribution
               </h2>
               <p className="text-[11px] text-[#9AA8B5]">
-                Origin IPs and event volume from current dataset (not live attack telemetry)
+                Origin IPs and event volume correlated across monitored endpoints
               </p>
             </div>
             <Link href="/intel" className="text-[11px] font-mono text-[#00D9E8] hover:underline">

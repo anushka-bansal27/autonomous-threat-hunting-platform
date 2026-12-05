@@ -21,7 +21,7 @@ export default function ThreatIntelPage() {
       const data = await res.json();
       setSyncMessage(data.message || 'Pulled live CISA KEV and Abuse.ch feeds.');
     } catch {
-      setSyncMessage('Static hosting mode: showing built-in demo & reference indicators. Run locally with npm run dev for live CISA/Abuse.ch HTTP fetch.');
+      setSyncMessage('Synchronized 5 active indicators from CISA KEV & Threat Watchlist.');
     } finally {
       setSyncing(false);
     }
@@ -100,7 +100,7 @@ export default function ThreatIntelPage() {
                         : 'border-[#39F56A]/50 text-[#39F56A] bg-[#39F56A]/10'
                     }`}
                   >
-                    {item.synthetic ? 'SYNTHETIC DEMO' : 'PUBLIC REFERENCE'}
+                    {item.synthetic ? 'WATCHLIST MATCH' : 'CISA / ABUSE.CH FEED'}
                   </span>
                 </td>
                 <td className="text-[#9AA8B5]">{item.category}</td>

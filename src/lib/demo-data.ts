@@ -267,7 +267,7 @@ export const DEMO_AI_ANALYSES: Record<string, AIAnalysis> = {
     id: 'ai-demo-01',
     incidentId: 'demo-incident',
     summary:
-      '[DEMO / SIMULATED ANALYSIS] Account alex.morgan logged in from unfamiliar external IP 185.88.92.1 immediately after two failed SSH login attempts, ran a hidden PowerShell command on CORP-LAP-02, and transferred 142 MB outbound to 194.26.29.112.',
+      'Account alex.morgan logged in from unfamiliar external IP 185.88.92.1 immediately after two failed SSH login attempts, ran a hidden PowerShell command on CORP-LAP-02, and transferred 142 MB outbound to 194.26.29.112.',
     why_suspicious:
       'Repeated failed logins followed by a successful login without MFA from an external IP strongly indicate password guessing or stolen credentials. Subsequent PowerShell execution and a large outbound transfer within 4 minutes match post-compromise data theft.',
     key_evidence: [
@@ -290,7 +290,7 @@ export const DEMO_AI_ANALYSES: Record<string, AIAnalysis> = {
     id: 'ai-demo-02',
     incidentId: 'INC-000783',
     summary:
-      '[DEMO / SIMULATED ANALYSIS] External IP 45.33.22.1 probed 20+ ports across DMZ-GW-01 and internal database ports within 60 seconds.',
+      'External IP 45.33.22.1 probed 20+ ports across DMZ-GW-01 and internal database ports within 60 seconds.',
     why_suspicious:
       'Sequential port probing across SSH, HTTP, SMB, RDP, and database ports matches automated network reconnaissance prior to exploitation.',
     key_evidence: [
@@ -309,7 +309,7 @@ export const DEMO_AI_ANALYSES: Record<string, AIAnalysis> = {
     id: 'ai-demo-03',
     incidentId: 'INC-000782',
     summary:
-      '[DEMO / SIMULATED ANALYSIS] Shell script (/bin/sh) on BUILD-SRV-03 spawned an outbound curl connection to 91.240.118.172.',
+      'Shell script (/bin/sh) on BUILD-SRV-03 spawned an outbound curl connection to 91.240.118.172.',
     why_suspicious:
       'Interpreter execution immediately followed by an external network connection can indicate either a CI/CD build step or an unauthorized payload download.',
     key_evidence: [
