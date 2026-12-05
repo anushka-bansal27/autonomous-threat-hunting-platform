@@ -12,6 +12,7 @@ import Link from 'next/link';
 import { Incident, InvestigationRun } from '@/types';
 import { collection, onSnapshot, query, orderBy, limit } from 'firebase/firestore';
 import { db } from '@/lib/firebase/config';
+import { DEMO_INCIDENTS } from '@/lib/demo-data';
 
 interface CommandCenterClientProps {
   initialIncidents: Incident[];
@@ -24,7 +25,7 @@ export function CommandCenterClient({
   initialRuns,
   eventsCount: initialEventsCount,
 }: CommandCenterClientProps) {
-  const [incidents, setIncidents] = useState<Incident[]>(initialIncidents);
+  const [incidents, setIncidents] = useState<Incident[]>(initialIncidents.length > 0 ? initialIncidents : DEMO_INCIDENTS);
   const [runs, setRuns] = useState<InvestigationRun[]>(initialRuns);
   const [eventsCount, setEventsCount] = useState<number>(initialEventsCount);
   const [simulating, setSimulating] = useState(false);
